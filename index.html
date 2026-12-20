@@ -1473,7 +1473,7 @@ ORDER.forEach(build);
 buildCores();
 /* ---------- state ---------- */
 let floor = 'main', mode = 'doll';
-const VR = { on:false, fast:true, menuOn:true, place:null, eyeOff:0, room:'', mf:'', hover:-1, busy:false };
+const VR = { on:false, fast:true, menuOn:true, place:null, eyeOff:0, seated:false, lift:0, room:'', mf:'', hover:-1, busy:false };
 const ui = {
   floorBtns: [...document.querySelectorAll('[data-floor]')], modeBtns: [...document.querySelectorAll('[data-mode]')],
   room: document.getElementById('room'), hint: document.getElementById('hint'), joy: document.getElementById('joy'), knob: document.getElementById('knob')
@@ -1749,6 +1749,7 @@ function frame(dt){
    right stick = snap turn, X / Y / B = show or hide the wrist menu. Stairs work like Walk mode.
    ===================================================================== */
 const M2FT = 1/0.3048;
+renderer.xr.enabled = true;                            // without this the headset gets one flat image, not two eyes
 const rig = new THREEc.Group(); rig.scale.setScalar(M2FT); scene.add(rig);
 const vrBtn = document.getElementById('vrBtn'), noteEl = document.getElementById('note');
 const _hv = new THREEc.Vector3(), _d = new THREEc.Vector3(), _o = new THREEc.Vector3(), _rot = new THREEc.Matrix4();
@@ -1808,7 +1809,7 @@ function placeHead(px, pz, yaw){
   if (yaw !== undefined && yaw !== null) turnRig(-yaw - headYawW());          // walk.yaw convention: world yaw = -yaw
   const h = headWorld();
   rig.position.x += -px - h.x; rig.position.z += pz - h.z;
-  rig.position.y = FLOORS[floor].base + stairHeight(px, pz).h + VR.eyeOff;
+  rig.position.y = FLOORS[floor].base + stairHeight(px, pz).h + VR.eyeOff + VR.lift;
   rig.updateMatrixWorld(true);
 }
 function headPlan(){ const h = headWorld(); return { x: -h.x, z: h.z }; }
@@ -1829,6 +1830,9 @@ function vrRoom(v){
   placeHead(walk.x, walk.z, walk.yaw);
 }
 function setFast(on){ VR.fast = on; applyLook(); drawMenu(); }
+function setSeated(on){                                 // sitting down: raise your eyes to standing height (5'-5")
+  VR.seated = on; VR.lift = on ? Math.max(0, 5.4 - camera.position.y*M2FT) : 0; drawMenu();
+}
 function applyLook(){
   const f = VR.on && VR.fast;
   sun.castShadow = !f;
@@ -1862,10 +1866,12 @@ function drawMenu(){
   label('Go to a room', 240);
   const rooms = VIEWS[floor].filter(v => !/^whole/i.test(v[0])).slice(0, 8), rw = (W - 8)/2;
   rooms.forEach((v, i) => btn(P + (i % 2)*(rw + 8), 258 + Math.floor(i/2)*66, rw, 58, v[0], false, () => vrRoom(v)));
-  btn(P, 534, rw, 58, VR.fast ? 'Light: fast' : 'Light: full', false, () => setFast(!VR.fast));
-  btn(P + rw + 8, 534, rw, 58, 'Exit VR', false, () => { const s = renderer.xr.getSession(); if (s) s.end(); });
+  const bw = (W - 16)/3;
+  btn(P, 534, bw, 58, VR.fast ? 'Light: fast' : 'Light: full', false, () => setFast(!VR.fast));
+  btn(P + bw + 8, 534, bw, 58, 'Seated', VR.seated, () => setSeated(!VR.seated));
+  btn(P + 2*(bw + 8), 534, bw, 58, 'Exit VR', false, () => { const s = renderer.xr.getSession(); if (s) s.end(); });
   c.fillStyle = '#9fb0bc'; c.font = '400 21px ' + BODY;
-  ['Trigger: point at the floor, let go to jump there', 'Left stick: walk  ·  Right stick: turn', 'X or Y: hide or show this menu']
+  ['Trigger: point at the floor, let go to jump there', 'Left stick: walk  ·  Right stick: turn', 'Sitting down? Tap Seated  ·  X or Y: hide menu']
     .forEach((t, i) => c.fillText(fitText(t, W), P, 630 + i*30));
   mTex.needsUpdate = true;
 }
@@ -1945,7 +1951,7 @@ function vrFrame(dt){
       walk.lock = !pt.same; walk.lockH = stairHeight(h.x, h.z).h;
     } else if (walk.lock && Math.abs(sh.h - walk.lockH) > 1.2) walk.lock = false;
   } else walk.lock = false;
-  const h2 = headPlan(), sh2 = stairHeight(h2.x, h2.z), ty = FLOORS[floor].base + sh2.h + VR.eyeOff;
+  const h2 = headPlan(), sh2 = stairHeight(h2.x, h2.z), ty = FLOORS[floor].base + sh2.h + VR.eyeOff + VR.lift;
   rig.position.y += Math.abs(ty - rig.position.y) > 3 ? ty - rig.position.y : (ty - rig.position.y)*Math.min(1, dt*12);
   rig.updateMatrixWorld(true);
   ctl.forEach(updateRay);
@@ -2004,7 +2010,7 @@ if (navigator.xr && navigator.xr.isSessionSupported){
     noteEl.textContent = 'Put the headset on and tap Enter VR to walk through at full size. Trigger teleports, left stick walks, right stick turns.';
   }).catch(() => {});
 }
-window.__vr = { VR, rig, ctl, menu, marker, menuBtns: () => menuBtns, vrFloor, vrRoom, placeHead, headPlan, enterVR };
+window.__vr = { VR, setSeated, renderer, rig, ctl, menu, marker, menuBtns: () => menuBtns, vrFloor, vrRoom, placeHead, headPlan, enterVR };
 
 function tick(now){
   const dt = Math.min(0.05, (now - last)/1000); last = now;
